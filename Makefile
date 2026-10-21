@@ -1,7 +1,11 @@
 .PHONY: build clean all
 
+# Usage: make run MODE=mountains  (any extra flags via ARGS="-grayscale")
+MODE ?= random
+ARGS ?=
+
 run: build
-	./bin/termsaver
+	./bin/termsaver -mode $(MODE) $(ARGS)
 
 # Build all platforms
 all: darwin-arm64 linux-arm linux-arm64 linux-amd64

@@ -13,6 +13,8 @@ a terminal screensaver with multiple visualizations
 | `spectrogragraph` | fake audio spectrograph with animated colored bars that continuously change                                                   |
 | `snowflakes`      | falling snow that accumulates at the bottom and clears periodically                                                          |
 | `waterripple`     | water drop rippling outwards from the center of the terminal                                                                 |
+| `lightning`       | storm clouds drifting across the screen with forking lightning strikes                                                      |
+| `mountains`       | topographic map of a randomly generated fractal mountain range, contours traced from the summits down, then flooded and redrawn |
 | `random`          | randomly selects one of the available modes                                                                                  | 
 
 ## usage
@@ -26,5 +28,7 @@ a terminal screensaver with multiple visualizations
 ./termsaver -mode spectrograph  # Fake audio spectrograph with animated colored bars
 ./termsaver -mode snowflakes    # Falling snow that accumulates and clears periodically
 ./termsaver -mode waterripple   # Water drop rippling outwards from the center
+./termsaver -mode lightning     # Storm clouds with forking lightning
+./termsaver -mode mountains     # Fractal mountain ranges drawn as topographic maps
 ./termsaver -mode random        # Randomly selects one of the available modes
 ```
