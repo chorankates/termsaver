@@ -244,12 +244,7 @@ func runWeather(screen tcell.Screen, sigChan chan os.Signal, interactive bool, g
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 
-	eventChan := make(chan tcell.Event, 10)
-	go func() {
-		for {
-			eventChan <- screen.PollEvent()
-		}
-	}()
+	eventChan := screenEvents(screen)
 
 	for {
 		select {

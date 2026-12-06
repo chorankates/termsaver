@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"sync"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -16,18 +17,38 @@ type scene interface {
 	draw(screen tcell.Screen)
 }
 
+var (
+	sharedEvents     chan tcell.Event
+	sharedEventsOnce sync.Once
+)
+
+// screenEvents returns the single channel of screen events shared by every
+// mode. tcell delivers each event to exactly one PollEvent caller, so modes
+// must not start their own pollers: when cycling, a previous mode's leftover
+// goroutine would swallow key presses meant for the current one.
+func screenEvents(screen tcell.Screen) <-chan tcell.Event {
+	sharedEventsOnce.Do(func() {
+		sharedEvents = make(chan tcell.Event, 10)
+		go func() {
+			for {
+				ev := screen.PollEvent()
+				if ev == nil {
+					return // Screen finalized
+				}
+				sharedEvents <- ev
+			}
+		}()
+	})
+	return sharedEvents
+}
+
 // runSceneLoop drives a single scene until the user exits or cycles modes.
 // Returns true if the user pressed space to cycle to the next mode.
 func runSceneLoop(screen tcell.Screen, sigChan chan os.Signal, interactive bool, tick time.Duration, sc scene) bool {
 	ticker := time.NewTicker(tick)
 	defer ticker.Stop()
 
-	eventChan := make(chan tcell.Event, 10)
-	go func() {
-		for {
-			eventChan <- screen.PollEvent()
-		}
-	}()
+	eventChan := screenEvents(screen)
 
 	for {
 		select {

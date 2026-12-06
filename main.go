@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	var mode = flag.String("mode", "random", "Visualization mode: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, weather, or random")
+	var mode = flag.String("mode", "weather", "Visualization mode: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, weather, or random (weather falls back to random when no location is set)")
 	var interactive = flag.Bool("interactive", false, "Enable interactive mode (for snake: use arrow keys to play)")
 	var grayscale = flag.Bool("grayscale", false, "Use grayscale colors instead of colors")
 	var windChangeTime = flag.Float64("wind-change-time", 3.0, "Time in seconds between wind direction changes (snowflakes mode)")
@@ -31,6 +31,17 @@ func main() {
 		os.Exit(1)
 	}
 	weatherAvailable := weatherLocation != "" || *weatherCondition != ""
+	modeExplicit := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "mode" {
+			modeExplicit = true
+		}
+	})
+	if *mode == "weather" && !weatherAvailable && !modeExplicit {
+		// Weather is the default, but without a location there's nothing to
+		// query; fall back to random rather than failing a bare invocation.
+		*mode = "random"
+	}
 	if *mode == "weather" && !weatherAvailable {
 		fmt.Fprintln(os.Stderr, "weather mode needs a location: pass -location \"City\" (or a postal code), or set TERMSAVER_LOCATION")
 		os.Exit(1)

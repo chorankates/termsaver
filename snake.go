@@ -121,12 +121,7 @@ func runSnake(screen tcell.Screen, sigChan chan os.Signal, interactive bool, gra
 	defer ticker.Stop()
 
 	// Event handling for input
-	eventChan := make(chan tcell.Event, 10)
-	go func() {
-		for {
-			eventChan <- screen.PollEvent()
-		}
-	}()
+	eventChan := screenEvents(screen)
 
 	for {
 		select {

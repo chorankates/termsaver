@@ -13,7 +13,11 @@ a terminal screensaver with multiple visualizations
 | `spectrogragraph` | fake audio spectrograph with animated colored bars that continuously change                                                   |
 | `snowflakes`      | falling snow that accumulates at the bottom and clears periodically                                                          |
 | `waterripple`     | water drop rippling outwards from the center of the terminal                                                                 |
+| `lightning`       | drifting storm clouds with rain and branching lightning                                                                      |
+| `weather`         | **default.** shows the current weather at `-location` (or `TERMSAVER_LOCATION`): sunny, cloudy, rain, snow, thunderstorm, windy. falls back to `random` if no location is set |
 | `random`          | randomly selects one of the available modes                                                                                  | 
+
+press `space` to cycle to the next mode; any other key exits.
 
 ## usage
 
@@ -26,5 +30,13 @@ a terminal screensaver with multiple visualizations
 ./termsaver -mode spectrograph  # Fake audio spectrograph with animated colored bars
 ./termsaver -mode snowflakes    # Falling snow that accumulates and clears periodically
 ./termsaver -mode waterripple   # Water drop rippling outwards from the center
+./termsaver -mode lightning     # Storm clouds, rain and lightning
 ./termsaver -mode random        # Randomly selects one of the available modes
+
+# weather (the default mode) — uses Open-Meteo, no API key needed
+./termsaver -location "Seattle, WA"          # city name
+./termsaver -location 98101                  # or postal code
+TERMSAVER_LOCATION=98101 ./termsaver         # or environment variable
+./termsaver -location 98101 -weather-refresh 30m   # re-check interval (default 15m)
+./termsaver -weather-condition thunderstorm  # preview a condition without querying
 ```

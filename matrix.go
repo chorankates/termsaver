@@ -34,12 +34,7 @@ func runMatrixRain(screen tcell.Screen, sigChan chan os.Signal, interactive bool
 	brightStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorWhite, grayscale)).Background(tcell.ColorBlack)
 
 	// Event handling for resize
-	eventChan := make(chan tcell.Event, 10)
-	go func() {
-		for {
-			eventChan <- screen.PollEvent()
-		}
-	}()
+	eventChan := screenEvents(screen)
 
 	for {
 		select {
