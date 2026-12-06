@@ -13,14 +13,31 @@ import (
 )
 
 func main() {
-	var mode = flag.String("mode", "random", "Visualization mode: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, or random")
+	var mode = flag.String("mode", "random", "Visualization mode: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, weather, or random")
 	var interactive = flag.Bool("interactive", false, "Enable interactive mode (for snake: use arrow keys to play)")
 	var grayscale = flag.Bool("grayscale", false, "Use grayscale colors instead of colors")
 	var windChangeTime = flag.Float64("wind-change-time", 3.0, "Time in seconds between wind direction changes (snowflakes mode)")
 	var windStrength = flag.Float64("wind-strength", 0.8, "Baseline wind strength (-1.0 to 1.0, snowflakes mode)")
 	var snakeSize = flag.Int("snake-size", 0, "Snake game grid size (0 = auto based on terminal, max 50)")
 	var snakeScale = flag.Int("snake-scale", 2, "Snake cell scale factor (1-4, affects how large each cell appears)")
+	var location = flag.String("location", "", "City name or postal code for weather mode, e.g. \"Seattle, WA\" or 98101 (or set TERMSAVER_LOCATION)")
+	var weatherRefresh = flag.Duration("weather-refresh", 15*time.Minute, "How often weather mode re-checks conditions")
+	var weatherCondition = flag.String("weather-condition", "", "Force a weather condition instead of querying: sunny, cloudy, rain, snow, thunderstorm, windy")
 	flag.Parse()
+
+	weatherLocation := resolveWeatherLocation(*location)
+	if *weatherCondition != "" && !validWeatherCondition(*weatherCondition) {
+		fmt.Fprintf(os.Stderr, "Unknown weather condition: %s. Use: sunny, cloudy, rain, snow, thunderstorm, or windy\n", *weatherCondition)
+		os.Exit(1)
+	}
+	weatherAvailable := weatherLocation != "" || *weatherCondition != ""
+	if *mode == "weather" && !weatherAvailable {
+		fmt.Fprintln(os.Stderr, "weather mode needs a location: pass -location \"City\" (or a postal code), or set TERMSAVER_LOCATION")
+		os.Exit(1)
+	}
+	if *weatherRefresh < time.Minute {
+		*weatherRefresh = time.Minute
+	}
 
 	screen, err := tcell.NewScreen()
 	if err != nil {
@@ -40,6 +57,10 @@ func main() {
 
 	// All available modes for cycling
 	allModes := []string{"matrix", "nyancat", "snake", "missiledefender", "spectrograph", "snowflakes", "waterripple", "lightning"}
+	// Weather needs a location, so only include it when one is configured
+	if weatherAvailable {
+		allModes = append(allModes, "weather")
+	}
 
 	// Handle random mode selection
 	selectedMode := *mode
@@ -79,9 +100,11 @@ func main() {
 			cycleToNext = runWaterRipple(screen, sigChan, *interactive, *grayscale)
 		case "lightning":
 			cycleToNext = runLightning(screen, sigChan, *interactive, *grayscale)
+		case "weather":
+			cycleToNext = runWeather(screen, sigChan, *interactive, *grayscale, weatherLocation, *weatherRefresh, *weatherCondition)
 		default:
 			screen.Fini()
-			fmt.Fprintf(os.Stderr, "Unknown mode: %s. Use: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, or random\n", *mode)
+			fmt.Fprintf(os.Stderr, "Unknown mode: %s. Use: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, weather, or random\n", *mode)
 			os.Exit(1)
 		}
 

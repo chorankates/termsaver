@@ -44,327 +44,442 @@ type LightningBranch struct {
 	segmentOrder int     // Order in the main path (0 = first, increases down)
 }
 
+type RainDrop struct {
+	x      float64
+	y      float64
+	speed  float64 // Rows per tick
+	splash int     // >0 while showing a splash at the bottom (ticks remaining)
+}
+
+// stormOptions controls which elements of the storm scene are rendered.
+// lightning mode uses all of them; weather mode turns pieces off for
+// rain (no lightning) and cloudy (no lightning, no rain).
+type stormOptions struct {
+	lightning bool
+	rain      bool
+	wind      float64 // -1.0 to 1.0, horizontal slant of rain (negative = left)
+	maxClouds int
+}
+
+type stormScene struct {
+	w, h      int
+	grayscale bool
+	opts      stormOptions
+
+	clouds        []Cloud
+	lightnings    []Lightning
+	drops         []RainDrop
+	maxLightnings int
+
+	lastCloudSpawn     time.Time
+	cloudSpawnInterval time.Duration
+	lastLightningTime  time.Time
+	lightningInterval  time.Duration
+}
+
+func newStormScene(w, h int, grayscale bool, opts stormOptions) *stormScene {
+	if opts.maxClouds <= 0 {
+		opts.maxClouds = 3
+	}
+	opts.wind = clampF(opts.wind, -1, 1)
+	return &stormScene{
+		w:                  w,
+		h:                  h,
+		grayscale:          grayscale,
+		opts:               opts,
+		maxLightnings:      2,
+		lastCloudSpawn:     time.Now().Add(-3000 * time.Millisecond), // Spawn first cloud immediately
+		cloudSpawnInterval: 500 * time.Millisecond,
+		lastLightningTime:  time.Now(),
+		lightningInterval:  time.Duration(1500+rand.Intn(2000)) * time.Millisecond, // 1.5-3.5 seconds
+	}
+}
+
 func runLightning(screen tcell.Screen, sigChan chan os.Signal, interactive bool, grayscale bool) bool {
 	w, h := screen.Size()
+	sc := newStormScene(w, h, grayscale, stormOptions{lightning: true, rain: true})
+	return runSceneLoop(screen, sigChan, interactive, 100*time.Millisecond, sc)
+}
 
-	clouds := make([]Cloud, 0)
-	maxClouds := 3
-	lightnings := make([]Lightning, 0)
-	maxLightnings := 2
-
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-
-	lastCloudSpawn := time.Now().Add(-3000 * time.Millisecond) // Spawn first cloud immediately
-	cloudSpawnInterval := 500 * time.Millisecond
-
-	lastLightningTime := time.Now()
-	lightningInterval := time.Duration(1500+rand.Intn(2000)) * time.Millisecond // 1.5-3.5 seconds
-
-	// Event handling for resize and exit
-	eventChan := make(chan tcell.Event, 10)
-	go func() {
-		for {
-			eventChan <- screen.PollEvent()
+func (s *stormScene) resize(w, h int) {
+	s.w, s.h = w, h
+	// Remove clouds that are out of bounds
+	validClouds := make([]Cloud, 0)
+	for _, cloud := range s.clouds {
+		if cloud.x+float64(cloud.width) >= 0 && cloud.x < float64(w) && cloud.y < float64(h) {
+			validClouds = append(validClouds, cloud)
 		}
-	}()
+	}
+	s.clouds = validClouds
+	// Lightning indexes clouds and has precomputed geometry; just drop it
+	s.lightnings = s.lightnings[:0]
+	validDrops := s.drops[:0]
+	for _, d := range s.drops {
+		if d.x >= 0 && d.x < float64(w) && d.y < float64(h) {
+			validDrops = append(validDrops, d)
+		}
+	}
+	s.drops = validDrops
+}
 
-	rand.Seed(time.Now().UnixNano())
+func (s *stormScene) update() {
+	w, h := s.w, s.h
 
-	for {
-		select {
-		case <-sigChan:
-			return false
-		case event := <-eventChan:
-			switch ev := event.(type) {
-			case *tcell.EventResize:
-				w, h = screen.Size()
-				// Remove clouds/lightnings that are out of bounds
-				validClouds := make([]Cloud, 0)
-				for _, cloud := range clouds {
-					if cloud.x+float64(cloud.width) >= 0 && cloud.x < float64(w) && cloud.y < float64(h) {
-						validClouds = append(validClouds, cloud)
-					}
-				}
-				clouds = validClouds
-				screen.Sync()
-			case *tcell.EventKey:
-				if ev.Key() == tcell.KeyEscape || ev.Key() == tcell.KeyCtrlC {
-					return false
-				}
-				// Space cycles to next mode
-				if ev.Rune() == ' ' {
-					return true
-				}
-				// In non-interactive mode, any key exits
-				if !interactive {
-					return false
-				}
+	// Spawn new clouds
+	if len(s.clouds) < s.opts.maxClouds && time.Since(s.lastCloudSpawn) >= s.cloudSpawnInterval {
+		// Spawn clouds at random heights in the upper portion of screen
+		cloudY := float64(rand.Intn(max(1, h/4))) // Top quarter of screen
+		cloudWidth := 30 + rand.Intn(40)          // 30-70 characters wide (much wider)
+		cloudHeight := 4 + rand.Intn(4)           // 4-8 layers
+		speed := 0.2 + rand.Float64()*0.3         // 0.2-0.5 speed (slower for bigger clouds)
+
+		// Create stacked layers that increase in width (normal cloud orientation)
+		layers := make([]CloudLayer, cloudHeight)
+		for i := 0; i < cloudHeight; i++ {
+			// Each layer is wider as we go down
+			// Top layer (i=0) is narrowest, bottom layer is widest
+			layerPercent := 0.5 + (float64(i) / float64(cloudHeight-1) * 0.5) // 50% to 100%
+			if cloudHeight == 1 {
+				layerPercent = 1.0
 			}
-		case <-ticker.C:
-			// Spawn new clouds
-			if len(clouds) < maxClouds && time.Since(lastCloudSpawn) >= cloudSpawnInterval {
-				// Spawn clouds at random heights in the upper portion of screen
-				cloudY := float64(rand.Intn(h / 4)) // Top quarter of screen
-				cloudWidth := 30 + rand.Intn(40)    // 30-70 characters wide (much wider)
-				cloudHeight := 4 + rand.Intn(4)     // 4-8 layers
-				speed := 0.2 + rand.Float64()*0.3   // 0.2-0.5 speed (slower for bigger clouds)
-
-				// Create stacked layers that increase in width (normal cloud orientation)
-				layers := make([]CloudLayer, cloudHeight)
-				for i := 0; i < cloudHeight; i++ {
-					// Each layer is wider as we go down
-					// Top layer (i=0) is narrowest, bottom layer is widest
-					layerPercent := 0.5 + (float64(i) / float64(cloudHeight-1) * 0.5) // 50% to 100%
-					if cloudHeight == 1 {
-						layerPercent = 1.0
-					}
-					layerWidth := int(float64(cloudWidth) * layerPercent)
-					if layerWidth < 5 {
-						layerWidth = 5
-					}
-					// Center the layer
-					offset := (cloudWidth - layerWidth) / 2
-					layers[i] = CloudLayer{
-						width:  layerWidth,
-						offset: offset,
-					}
-				}
-
-				// Spawn from left or right edge
-				var startX float64
-				if rand.Float64() < 0.5 {
-					startX = -float64(cloudWidth) // Start off-screen left
-				} else {
-					startX = float64(w) // Start off-screen right
-					speed = -speed      // Move left
-				}
-
-				clouds = append(clouds, Cloud{
-					x:      startX,
-					y:      cloudY,
-					width:  cloudWidth,
-					height: cloudHeight,
-					speed:  speed,
-					active: true,
-					layers: layers,
-				})
-				lastCloudSpawn = time.Now()
-				cloudSpawnInterval = time.Duration(2000+rand.Intn(3000)) * time.Millisecond
+			layerWidth := int(float64(cloudWidth) * layerPercent)
+			if layerWidth < 5 {
+				layerWidth = 5
 			}
-
-			// Update clouds
-			for i := range clouds {
-				if clouds[i].active {
-					clouds[i].x += clouds[i].speed
-					// Deactivate clouds that have moved off-screen
-					// Cloud x is the left edge, width extends to the right
-					if clouds[i].x+float64(clouds[i].width) < 0 || clouds[i].x > float64(w) {
-						clouds[i].active = false
-					}
-				}
+			// Center the layer
+			offset := (cloudWidth - layerWidth) / 2
+			layers[i] = CloudLayer{
+				width:  layerWidth,
+				offset: offset,
 			}
+		}
 
-			// Remove inactive clouds
-			activeClouds := make([]Cloud, 0)
-			for _, cloud := range clouds {
-				if cloud.active {
-					activeClouds = append(activeClouds, cloud)
-				}
+		// Spawn from left or right edge
+		var startX float64
+		if rand.Float64() < 0.5 {
+			startX = -float64(cloudWidth) // Start off-screen left
+		} else {
+			startX = float64(w) // Start off-screen right
+			speed = -speed      // Move left
+		}
+
+		s.clouds = append(s.clouds, Cloud{
+			x:      startX,
+			y:      cloudY,
+			width:  cloudWidth,
+			height: cloudHeight,
+			speed:  speed,
+			active: true,
+			layers: layers,
+		})
+		s.lastCloudSpawn = time.Now()
+		s.cloudSpawnInterval = time.Duration(2000+rand.Intn(3000)) * time.Millisecond
+	}
+
+	// Update clouds
+	for i := range s.clouds {
+		if s.clouds[i].active {
+			s.clouds[i].x += s.clouds[i].speed
+			// Deactivate clouds that have moved off-screen
+			// Cloud x is the left edge, width extends to the right
+			if s.clouds[i].x+float64(s.clouds[i].width) < 0 || s.clouds[i].x > float64(w) {
+				s.clouds[i].active = false
 			}
-			clouds = activeClouds
+		}
+	}
 
-			// Spawn lightning from clouds (100% from clouds)
-			if len(lightnings) < maxLightnings && time.Since(lastLightningTime) >= lightningInterval && len(clouds) > 0 {
-				// Pick a random cloud
-				cloudIdx := rand.Intn(len(clouds))
-				cloud := clouds[cloudIdx]
+	// Remove inactive clouds
+	activeClouds := make([]Cloud, 0)
+	for _, cloud := range s.clouds {
+		if cloud.active {
+			activeClouds = append(activeClouds, cloud)
+		}
+	}
+	// Lightning refers to clouds by index; if any cloud was removed, the
+	// indexes shift, so drop the lightning tied to stale indexes.
+	if len(activeClouds) != len(s.clouds) {
+		s.lightnings = s.lightnings[:0]
+	}
+	s.clouds = activeClouds
 
-				// Lightning emerges from bottom of cloud, random x within cloud width
-				lightningX := cloud.x + float64(rand.Intn(cloud.width))
-				lightningY := cloud.y + float64(cloud.height) // Bottom of cloud
+	if s.opts.rain {
+		s.updateRain()
+	}
 
-				// Create lightning with more branches (fractal)
-				branches := generateFractalLightning(lightningX, lightningY, w, h, 0)
+	if s.opts.lightning {
+		s.updateLightning()
+	}
+}
 
-				lightnings = append(lightnings, Lightning{
-					x:        lightningX,
-					y:        lightningY,
-					age:      0.0,
-					active:   true,
-					branches: branches,
-					cloudIdx: cloudIdx,
-				})
-				lastLightningTime = time.Now()
-				lightningInterval = time.Duration(1500+rand.Intn(2000)) * time.Millisecond
+func (s *stormScene) updateRain() {
+	w, h := s.w, s.h
+
+	// Spawn new drops across the full width; clouds are drawn over the top
+	// so rain appears to fall out of them.
+	spawn := w / 10
+	if spawn < 1 {
+		spawn = 1
+	}
+	for i := 0; i < spawn; i++ {
+		// Spawn slightly off the upwind edge too so slanted rain covers the screen
+		x := rand.Float64()*float64(w+20) - 10
+		s.drops = append(s.drops, RainDrop{
+			x:     x,
+			y:     -rand.Float64() * 3,
+			speed: 1.0 + rand.Float64()*1.0, // 1-2 rows per tick
+		})
+	}
+
+	alive := s.drops[:0]
+	for _, d := range s.drops {
+		if d.splash > 0 {
+			d.splash--
+			if d.splash > 0 {
+				alive = append(alive, d)
 			}
+			continue
+		}
+		d.y += d.speed
+		d.x += s.opts.wind * d.speed
+		if d.y >= float64(h-1) {
+			d.y = float64(h - 1)
+			d.splash = 2
+		}
+		if d.x < -10 || d.x > float64(w+10) {
+			continue
+		}
+		alive = append(alive, d)
+	}
+	s.drops = alive
+}
 
-			// Update lightnings
-			for i := range lightnings {
-				if lightnings[i].active {
-					lightnings[i].age += 1.0
+func (s *stormScene) updateLightning() {
+	w, h := s.w, s.h
 
-					// Update branch progress - lightning travels down at ~15 units per frame
-					lightningSpeed := 15.0
-					for j := range lightnings[i].branches {
-						branch := &lightnings[i].branches[j]
+	// Spawn lightning from clouds (100% from clouds)
+	if len(s.lightnings) < s.maxLightnings && time.Since(s.lastLightningTime) >= s.lightningInterval && len(s.clouds) > 0 {
+		// Pick a random cloud
+		cloudIdx := rand.Intn(len(s.clouds))
+		cloud := s.clouds[cloudIdx]
 
-						// Calculate branch length
-						dx := branch.endX - branch.startX
-						dy := branch.endY - branch.startY
-						branchLength := math.Sqrt(dx*dx + dy*dy)
+		// Lightning emerges from bottom of cloud, random x within cloud width
+		lightningX := cloud.x + float64(rand.Intn(cloud.width))
+		lightningY := cloud.y + float64(cloud.height) // Bottom of cloud
 
-						if branchLength > 0 {
-							// Check if parent branch has reached this branch's start point
-							canProgress := true
-							if branch.parentIdx >= 0 && branch.parentIdx < len(lightnings[i].branches) {
-								parent := lightnings[i].branches[branch.parentIdx]
-								// Side branch can only start when parent has reached at least 0.8 progress
-								// (allowing some overlap)
-								if parent.progress < 0.8 {
-									canProgress = false
-								}
-							}
+		// Create lightning with more branches (fractal)
+		branches := generateFractalLightning(lightningX, lightningY, w, h, 0)
 
-							if canProgress && branch.progress < 1.0 {
-								// Increment progress based on speed
-								progressIncrement := lightningSpeed / branchLength
-								branch.progress += progressIncrement
-								if branch.progress > 1.0 {
-									branch.progress = 1.0
-								}
-							}
+		s.lightnings = append(s.lightnings, Lightning{
+			x:        lightningX,
+			y:        lightningY,
+			age:      0.0,
+			active:   true,
+			branches: branches,
+			cloudIdx: cloudIdx,
+		})
+		s.lastLightningTime = time.Now()
+		s.lightningInterval = time.Duration(1500+rand.Intn(2000)) * time.Millisecond
+	}
+
+	// Update lightnings
+	for i := range s.lightnings {
+		if s.lightnings[i].active {
+			s.lightnings[i].age += 1.0
+
+			// Update branch progress - lightning travels down at ~15 units per frame
+			lightningSpeed := 15.0
+			for j := range s.lightnings[i].branches {
+				branch := &s.lightnings[i].branches[j]
+
+				// Calculate branch length
+				dx := branch.endX - branch.startX
+				dy := branch.endY - branch.startY
+				branchLength := math.Sqrt(dx*dx + dy*dy)
+
+				if branchLength > 0 {
+					// Check if parent branch has reached this branch's start point
+					canProgress := true
+					if branch.parentIdx >= 0 && branch.parentIdx < len(s.lightnings[i].branches) {
+						parent := s.lightnings[i].branches[branch.parentIdx]
+						// Side branch can only start when parent has reached at least 0.8 progress
+						// (allowing some overlap)
+						if parent.progress < 0.8 {
+							canProgress = false
 						}
 					}
 
-					// Lightning flashes briefly (2-4 frames)
-					if lightnings[i].age > 2.0+rand.Float64()*2.0 {
-						lightnings[i].active = false
+					if canProgress && branch.progress < 1.0 {
+						// Increment progress based on speed
+						progressIncrement := lightningSpeed / branchLength
+						branch.progress += progressIncrement
+						if branch.progress > 1.0 {
+							branch.progress = 1.0
+						}
 					}
 				}
 			}
 
-			// Remove inactive lightnings
-			activeLightnings := make([]Lightning, 0)
-			for _, lightning := range lightnings {
-				if lightning.active {
-					activeLightnings = append(activeLightnings, lightning)
-				}
+			// Lightning flashes briefly (2-4 frames)
+			if s.lightnings[i].age > 2.0+rand.Float64()*2.0 {
+				s.lightnings[i].active = false
 			}
-			lightnings = activeLightnings
+		}
+	}
 
-			// Draw
-			screen.Clear()
+	// Remove inactive lightnings
+	activeLightnings := make([]Lightning, 0)
+	for _, lightning := range s.lightnings {
+		if lightning.active {
+			activeLightnings = append(activeLightnings, lightning)
+		}
+	}
+	s.lightnings = activeLightnings
+}
 
-			// Check which clouds have active lightning
-			activeLightningClouds := make(map[int]bool)
-			for _, lightning := range lightnings {
-				if lightning.active && lightning.cloudIdx >= 0 && lightning.cloudIdx < len(clouds) {
-					activeLightningClouds[lightning.cloudIdx] = true
+func (s *stormScene) draw(screen tcell.Screen) {
+	w, h := s.w, s.h
+	grayscale := s.grayscale
+
+	// Draw rain first so clouds and lightning sit on top of it
+	if s.opts.rain {
+		dropStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorSteelBlue, grayscale)).Background(tcell.ColorBlack)
+		brightDropStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorLightBlue, grayscale)).Background(tcell.ColorBlack)
+		dropChar := '|'
+		if s.opts.wind > 0.25 {
+			dropChar = '\\'
+		} else if s.opts.wind < -0.25 {
+			dropChar = '/'
+		}
+		for _, d := range s.drops {
+			x, y := int(d.x), int(d.y)
+			if x < 0 || x >= w || y < 0 || y >= h {
+				continue
+			}
+			if d.splash > 0 {
+				splashChar := '.'
+				if d.splash == 2 {
+					splashChar = 'o'
 				}
+				screen.SetContent(x, y, splashChar, nil, dropStyle)
+				continue
+			}
+			style := dropStyle
+			if d.speed > 1.6 {
+				style = brightDropStyle
+			}
+			screen.SetContent(x, y, dropChar, nil, style)
+		}
+	}
+
+	// Check which clouds have active lightning
+	activeLightningClouds := make(map[int]bool)
+	for _, lightning := range s.lightnings {
+		if lightning.active && lightning.cloudIdx >= 0 && lightning.cloudIdx < len(s.clouds) {
+			activeLightningClouds[lightning.cloudIdx] = true
+		}
+	}
+
+	// Draw clouds
+	cloudStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorGray, grayscale)).Background(tcell.ColorBlack)
+	darkCloudStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorDarkGray, grayscale)).Background(tcell.ColorBlack)
+	litCloudStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorWhite, grayscale)).Background(tcell.ColorBlack)
+	litCloudMediumStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorLightYellow, grayscale)).Background(tcell.ColorBlack)
+	cloudChars := []rune{'█', '▓', '▒'}
+
+	for cloudIdx, cloud := range s.clouds {
+		if !cloud.active {
+			continue
+		}
+
+		cloudStartX := int(cloud.x)
+		cloudStartY := int(cloud.y)
+		isLit := activeLightningClouds[cloudIdx]
+
+		// Draw cloud as stacked rectangles
+		for layerIdx, layer := range cloud.layers {
+			y := cloudStartY + layerIdx
+			if y < 0 || y >= h {
+				continue
 			}
 
-			// Draw clouds
-			cloudStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorGray, grayscale)).Background(tcell.ColorBlack)
-			darkCloudStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorDarkGray, grayscale)).Background(tcell.ColorBlack)
-			litCloudStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorWhite, grayscale)).Background(tcell.ColorBlack)
-			litCloudMediumStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorLightYellow, grayscale)).Background(tcell.ColorBlack)
-			cloudChars := []rune{'█', '▓', '▒'}
+			// Draw this layer
+			layerStartX := cloudStartX + layer.offset
+			for dx := 0; dx < layer.width; dx++ {
+				x := layerStartX + dx
+				if x >= 0 && x < w {
+					// Add some texture variation
+					var char rune
+					var style tcell.Style
 
-			for cloudIdx, cloud := range clouds {
-				if !cloud.active {
-					continue
-				}
-
-				cloudStartX := int(cloud.x)
-				cloudStartY := int(cloud.y)
-				isLit := activeLightningClouds[cloudIdx]
-
-				// Draw cloud as stacked rectangles
-				for layerIdx, layer := range cloud.layers {
-					y := cloudStartY + layerIdx
-					if y < 0 || y >= h {
-						continue
+					randVal := rand.Float64()
+					if randVal < 0.6 {
+						char = cloudChars[0] // █ (solid)
+						if isLit {
+							style = litCloudStyle
+						} else {
+							style = cloudStyle
+						}
+					} else if randVal < 0.85 {
+						char = cloudChars[1] // ▓ (medium)
+						if isLit {
+							style = litCloudMediumStyle
+						} else {
+							style = cloudStyle
+						}
+					} else {
+						char = cloudChars[2] // ▒ (light)
+						if isLit {
+							style = litCloudMediumStyle
+						} else {
+							style = darkCloudStyle
+						}
 					}
 
-					// Draw this layer
-					layerStartX := cloudStartX + layer.offset
-					for dx := 0; dx < layer.width; dx++ {
-						x := layerStartX + dx
-						if x >= 0 && x < w {
-							// Add some texture variation
-							var char rune
-							var style tcell.Style
-
-							randVal := rand.Float64()
-							if randVal < 0.6 {
-								char = cloudChars[0] // █ (solid)
-								if isLit {
-									style = litCloudStyle
-								} else {
-									style = cloudStyle
-								}
-							} else if randVal < 0.85 {
-								char = cloudChars[1] // ▓ (medium)
-								if isLit {
-									style = litCloudMediumStyle
-								} else {
-									style = cloudStyle
-								}
+					// Edges are more wispy
+					if dx < 2 || dx >= layer.width-2 {
+						if rand.Float64() < 0.5 {
+							char = cloudChars[2] // ▒
+							if isLit {
+								style = litCloudMediumStyle
 							} else {
-								char = cloudChars[2] // ▒ (light)
-								if isLit {
-									style = litCloudMediumStyle
-								} else {
-									style = darkCloudStyle
-								}
+								style = darkCloudStyle
 							}
-
-							// Edges are more wispy
-							if dx < 2 || dx >= layer.width-2 {
-								if rand.Float64() < 0.5 {
-									char = cloudChars[2] // ▒
-									if isLit {
-										style = litCloudMediumStyle
-									} else {
-										style = darkCloudStyle
-									}
-								}
-							}
-
-							screen.SetContent(x, y, char, nil, style)
 						}
 					}
+
+					screen.SetContent(x, y, char, nil, style)
 				}
 			}
+		}
+	}
 
-			// Draw lightning with glow
-			lightningStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorYellow, grayscale)).Background(tcell.ColorBlack)
-			brightLightningStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorWhite, grayscale)).Background(tcell.ColorBlack)
-			glowStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorDarkCyan, grayscale)).Background(tcell.ColorBlack)
-			glowMediumStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorBlue, grayscale)).Background(tcell.ColorBlack)
+	if !s.opts.lightning {
+		return
+	}
 
-			for _, lightning := range lightnings {
-				if !lightning.active {
-					continue
-				}
+	// Draw lightning with glow
+	lightningStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorYellow, grayscale)).Background(tcell.ColorBlack)
+	brightLightningStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorWhite, grayscale)).Background(tcell.ColorBlack)
+	glowStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorDarkCyan, grayscale)).Background(tcell.ColorBlack)
+	glowMediumStyle := tcell.StyleDefault.Foreground(toGrayscale(tcell.ColorBlue, grayscale)).Background(tcell.ColorBlack)
 
-				// First pass: Draw glow around lightning (only drawn portions)
-				for _, branch := range lightning.branches {
-					if branch.progress > 0 {
-						drawLightningGlow(screen, branch, glowStyle, glowMediumStyle, w, h, grayscale)
-					}
-				}
+	for _, lightning := range s.lightnings {
+		if !lightning.active {
+			continue
+		}
 
-				// Second pass: Draw the lightning itself (only drawn portions)
-				for _, branch := range lightning.branches {
-					if branch.progress > 0 {
-						drawLightningBranch(screen, branch, lightningStyle, brightLightningStyle, w, h)
-					}
-				}
+		// First pass: Draw glow around lightning (only drawn portions)
+		for _, branch := range lightning.branches {
+			if branch.progress > 0 {
+				drawLightningGlow(screen, branch, glowStyle, glowMediumStyle, w, h, grayscale)
 			}
+		}
 
-			screen.Show()
+		// Second pass: Draw the lightning itself (only drawn portions)
+		for _, branch := range lightning.branches {
+			if branch.progress > 0 {
+				drawLightningBranch(screen, branch, lightningStyle, brightLightningStyle, w, h)
+			}
 		}
 	}
 }
