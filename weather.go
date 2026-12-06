@@ -218,10 +218,6 @@ func weatherPoller(ctx context.Context, location string, refresh time.Duration, 
 	}
 }
 
-// infoDuration is how long the location/conditions line stays on screen
-// after each update. It isn't permanent, to avoid burn-in.
-const infoDuration = 10 * time.Second
-
 func runWeather(screen tcell.Screen, sigChan chan os.Signal, interactive bool, grayscale bool, location string, refresh time.Duration, forced string) bool {
 	w, h := screen.Size()
 
@@ -239,7 +235,7 @@ func runWeather(screen tcell.Screen, sigChan chan os.Signal, interactive bool, g
 	current := condCloudy
 	sc := sceneForWeather(weatherReport{condition: current}, w, h, grayscale)
 	info := "fetching weather for " + location + "…"
-	infoUntil := time.Now().Add(time.Hour) // Until the first report arrives
+	lastGood := "" // Last successful info line, kept on screen if a later fetch fails
 
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
@@ -263,27 +259,29 @@ func runWeather(screen tcell.Screen, sigChan chan os.Signal, interactive bool, g
 			}
 		case r := <-reports:
 			if r.err != nil {
-				info = "weather: " + r.err.Error() + " (retrying)"
+				if lastGood != "" {
+					info = lastGood + " · update failed, retrying"
+				} else {
+					info = "weather: " + r.err.Error() + " (retrying)"
+				}
 			} else {
 				info = fmt.Sprintf("%s · %s · %.0f°F/%.0f°C · wind %.0f km/h",
 					r.place, r.condition, r.tempC*9/5+32, r.tempC, r.windKmh)
 				if forced != "" {
 					info = "weather: " + string(r.condition) + " (forced)"
 				}
+				lastGood = info
 				// Only swap scenes on a change, so e.g. accumulated snow isn't reset
 				if r.condition != current {
 					current = r.condition
 					sc = sceneForWeather(r, w, h, grayscale)
 				}
 			}
-			infoUntil = time.Now().Add(infoDuration)
 		case <-ticker.C:
 			sc.update()
 			screen.Clear()
 			sc.draw(screen)
-			if time.Now().Before(infoUntil) {
-				drawInfoLine(screen, info, w, h)
-			}
+			drawInfoLine(screen, info, w, h)
 			screen.Show()
 		}
 	}
