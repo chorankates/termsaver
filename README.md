@@ -14,7 +14,7 @@ a terminal screensaver with multiple visualizations
 | `snowflakes`      | falling snow that accumulates at the bottom and clears periodically                                                          |
 | `waterripple`     | water drop rippling outwards from the center of the terminal                                                                 |
 | `lightning`       | drifting storm clouds with rain and branching lightning                                                                      |
-| `weather`         | **default.** shows the current weather at `-location` (or `TERMSAVER_LOCATION`): sunny, cloudy, rain, snow, thunderstorm, windy. falls back to `random` if no location is set |
+| `weather`         | **default.** shows the current weather at `-location` (or `TERMSAVER_LOCATION`): sunny (or a moon in its current phase after sunset), cloudy, rain, snow, thunderstorm, windy. falls back to `random` if no location is set |
 | `random`          | randomly selects one of the available modes                                                                                  | 
 
 press `space` to cycle to the next mode; any other key exits.

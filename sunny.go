@@ -44,47 +44,71 @@ func newSunScene(w, h int, grayscale bool) *sunScene {
 func (s *sunScene) resize(w, h int) {
 	s.w, s.h = w, h
 	// Rebuild wisps for the new size
-	n := 2 + w/60
-	s.wisps = s.wisps[:0]
-	for i := 0; i < n; i++ {
-		s.wisps = append(s.wisps, s.newWisp(rand.Float64()*float64(w)))
-	}
+	s.wisps = newSkyWisps(w, h)
 	s.shimmers = s.shimmers[:0]
 }
 
-func (s *sunScene) newWisp(x float64) sunWisp {
+func newSkyWisp(x float64, h int) sunWisp {
 	speed := 0.05 + rand.Float64()*0.15
 	if rand.Float64() < 0.5 {
 		speed = -speed
 	}
 	return sunWisp{
 		x:      x,
-		y:      float64(1 + rand.Intn(max(1, s.h*2/3))),
+		y:      float64(1 + rand.Intn(max(1, h*2/3))),
 		length: 8 + rand.Intn(18),
 		speed:  speed,
 	}
 }
 
-// sunPosition returns the sun's center (in cells) and radius (in rows).
-func (s *sunScene) sunPosition() (cx, cy, r float64) {
-	w, h := float64(s.w), float64(s.h)
-	r = math.Min(h/5, w/10)
+// newSkyWisps scatters a few cloud wisps across a w×h sky.
+func newSkyWisps(w, h int) []sunWisp {
+	n := 2 + w/60
+	wisps := make([]sunWisp, 0, n)
+	for i := 0; i < n; i++ {
+		wisps = append(wisps, newSkyWisp(rand.Float64()*float64(w), h))
+	}
+	return wisps
+}
+
+// updateSkyWisps drifts wisps sideways, respawning any that leave the screen.
+func updateSkyWisps(wisps []sunWisp, w, h int) {
+	for i := range wisps {
+		wisps[i].x += wisps[i].speed
+		if wisps[i].x > float64(w)+5 || wisps[i].x+float64(wisps[i].length) < -5 {
+			nw := newSkyWisp(0, h)
+			if nw.speed > 0 {
+				nw.x = -float64(nw.length)
+			} else {
+				nw.x = float64(w)
+			}
+			wisps[i] = nw
+		}
+	}
+}
+
+// skyBodyPosition returns the center (in cells) and radius (in rows) of a
+// sun or moon that slowly ping-pongs across the sky along a gentle arc,
+// pulsing as it goes. t is ticks elapsed; phase randomizes the start.
+func skyBodyPosition(t, phase float64, w, h int) (cx, cy, r float64) {
+	fw, fh := float64(w), float64(h)
+	r = math.Min(fh/5, fw/10)
 	if r < 2 {
 		r = 2
 	}
 	// Pulse gently
-	r *= 1.0 + 0.08*math.Sin(s.t*0.15)
+	r *= 1.0 + 0.08*math.Sin(t*0.15)
 
 	// Ping-pong across the screen; one full trip takes ~3 minutes at 10fps
 	margin := r*2*2 + 2 // Rays extend ~2r, x is doubled for cell aspect
-	span := w - 2*margin
+	span := fw - 2*margin
 	if span < 0 {
 		span = 0
 	}
-	cx = margin + span*(0.5+0.5*math.Sin(s.t*0.0035+s.phase))
+	cx = margin + span*(0.5+0.5*math.Sin(t*0.0035+phase))
 	// Gentle arc: higher in the middle of the screen
-	arc := math.Cos(s.t*0.0035 + s.phase)
-	cy = h*0.3 + math.Abs(arc)*h*0.1 + math.Sin(s.t*0.05)*0.6
+	arc := math.Cos(t*0.0035 + phase)
+	cy = fh*0.3 + math.Abs(arc)*fh*0.1 + math.Sin(t*0.05)*0.6
 	return cx, cy, r
 }
 
@@ -92,18 +116,7 @@ func (s *sunScene) update() {
 	s.t++
 	w, h := s.w, s.h
 
-	for i := range s.wisps {
-		s.wisps[i].x += s.wisps[i].speed
-		if s.wisps[i].x > float64(w)+5 || s.wisps[i].x+float64(s.wisps[i].length) < -5 {
-			nw := s.newWisp(0)
-			if nw.speed > 0 {
-				nw.x = -float64(nw.length)
-			} else {
-				nw.x = float64(w)
-			}
-			s.wisps[i] = nw
-		}
-	}
+	updateSkyWisps(s.wisps, w, h)
 
 	// Heat shimmer rising from the bottom
 	spawn := w / 25
@@ -175,7 +188,7 @@ func (s *sunScene) draw(screen tcell.Screen) {
 		}
 	}
 
-	cx, cy, r := s.sunPosition()
+	cx, cy, r := skyBodyPosition(s.t, s.phase, s.w, s.h)
 
 	// Rays: rotating spokes with flickering lengths
 	numRays := 12

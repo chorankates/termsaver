@@ -22,12 +22,12 @@ func main() {
 	var snakeScale = flag.Int("snake-scale", 2, "Snake cell scale factor (1-4, affects how large each cell appears)")
 	var location = flag.String("location", "", "City name or postal code for weather mode, e.g. \"Seattle, WA\" or 98101 (or set TERMSAVER_LOCATION)")
 	var weatherRefresh = flag.Duration("weather-refresh", 15*time.Minute, "How often weather mode re-checks conditions")
-	var weatherCondition = flag.String("weather-condition", "", "Force a weather condition instead of querying: sunny, cloudy, rain, snow, thunderstorm, windy")
+	var weatherCondition = flag.String("weather-condition", "", "Force a weather condition instead of querying: sunny, clear-night, cloudy, rain, snow, thunderstorm, windy")
 	flag.Parse()
 
 	weatherLocation := resolveWeatherLocation(*location)
 	if *weatherCondition != "" && !validWeatherCondition(*weatherCondition) {
-		fmt.Fprintf(os.Stderr, "Unknown weather condition: %s. Use: sunny, cloudy, rain, snow, thunderstorm, or windy\n", *weatherCondition)
+		fmt.Fprintf(os.Stderr, "Unknown weather condition: %s. Use: sunny, clear-night, cloudy, rain, snow, thunderstorm, or windy\n", *weatherCondition)
 		os.Exit(1)
 	}
 	weatherAvailable := weatherLocation != "" || *weatherCondition != ""

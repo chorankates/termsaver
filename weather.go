@@ -21,6 +21,7 @@ type weatherCondition string
 
 const (
 	condSunny        weatherCondition = "sunny"
+	condClearNight   weatherCondition = "clear-night"
 	condCloudy       weatherCondition = "cloudy"
 	condRain         weatherCondition = "rain"
 	condSnow         weatherCondition = "snow"
@@ -28,7 +29,7 @@ const (
 	condWindy        weatherCondition = "windy"
 )
 
-var weatherConditions = []weatherCondition{condSunny, condCloudy, condRain, condSnow, condThunderstorm, condWindy}
+var weatherConditions = []weatherCondition{condSunny, condClearNight, condCloudy, condRain, condSnow, condThunderstorm, condWindy}
 
 // Wind (km/h) at which a clear or cloudy day is shown as windy instead.
 const (
@@ -104,16 +105,17 @@ func fetchCurrentWeather(ctx context.Context, loc geoLocation) weatherReport {
 			WindSpeed   float64 `json:"wind_speed_10m"`
 			WindGusts   float64 `json:"wind_gusts_10m"`
 			WindDir     float64 `json:"wind_direction_10m"`
+			IsDay       int     `json:"is_day"`
 		} `json:"current"`
 	}
-	u := fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m",
+	u := fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,is_day",
 		loc.latitude, loc.longitude)
 	if err := getJSON(ctx, u, &res); err != nil {
 		return weatherReport{place: loc.name, err: fmt.Errorf("fetching weather: %w", err)}
 	}
 	c := res.Current
 	return weatherReport{
-		condition: classifyWeather(c.WeatherCode, c.WindSpeed, c.WindGusts),
+		condition: classifyWeather(c.WeatherCode, c.WindSpeed, c.WindGusts, c.IsDay == 1),
 		place:     loc.name,
 		tempC:     c.Temperature,
 		windKmh:   c.WindSpeed,
@@ -123,11 +125,15 @@ func fetchCurrentWeather(ctx context.Context, loc geoLocation) weatherReport {
 
 // classifyWeather maps a WMO weather code (plus wind) to a general condition.
 // Precipitation always wins; strong wind turns clear/cloudy days into windy.
-func classifyWeather(code int, windKmh, gustKmh float64) weatherCondition {
+// A clear sky after sunset is clear-night (moon) rather than sunny.
+func classifyWeather(code int, windKmh, gustKmh float64, isDay bool) weatherCondition {
 	var cond weatherCondition
 	switch {
 	case code <= 1: // Clear, mainly clear
 		cond = condSunny
+		if !isDay {
+			cond = condClearNight
+		}
 	case code <= 48: // Partly cloudy, overcast, fog
 		cond = condCloudy
 	case code >= 95: // Thunderstorm (with or without hail)
@@ -161,6 +167,8 @@ func sceneForWeather(r weatherReport, w, h int, grayscale bool) scene {
 	switch r.condition {
 	case condSunny:
 		return newSunScene(w, h, grayscale)
+	case condClearNight:
+		return newMoonScene(w, h, grayscale)
 	case condRain:
 		return newStormScene(w, h, grayscale, stormOptions{rain: true, maxClouds: 5, wind: windDrift(r.windDir) * windFrac * 0.8})
 	case condThunderstorm:
@@ -265,8 +273,12 @@ func runWeather(screen tcell.Screen, sigChan chan os.Signal, interactive bool, g
 					info = "weather: " + r.err.Error() + " (retrying)"
 				}
 			} else {
+				cond := string(r.condition)
+				if r.condition == condClearNight {
+					cond = "clear night, " + moonPhaseName(moonPhase(time.Now()))
+				}
 				info = fmt.Sprintf("%s · %s · %.0f°F/%.0f°C · wind %.0f km/h",
-					r.place, r.condition, r.tempC*9/5+32, r.tempC, r.windKmh)
+					r.place, cond, r.tempC*9/5+32, r.tempC, r.windKmh)
 				if forced != "" {
 					info = "weather: " + string(r.condition) + " (forced)"
 				}
