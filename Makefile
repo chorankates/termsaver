@@ -1,7 +1,12 @@
 .PHONY: build clean all
 
+# Usage: make run MODE=mountains  (any extra flags via ARGS="-grayscale")
+# With no MODE, termsaver picks its own default (weather, or random if no location is set)
+MODE ?=
+ARGS ?=
+
 run: build
-	./bin/termsaver
+	./bin/termsaver $(if $(MODE),-mode $(MODE)) $(ARGS)
 
 # Build all platforms
 all: darwin-arm64 linux-arm linux-arm64 linux-amd64

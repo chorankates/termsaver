@@ -14,6 +14,7 @@ a terminal screensaver with multiple visualizations
 | `snowflakes`      | falling snow that accumulates at the bottom and clears periodically                                                          |
 | `waterripple`     | water drop rippling outwards from the center of the terminal                                                                 |
 | `lightning`       | drifting storm clouds with rain and branching lightning                                                                      |
+| `mountains`       | topographic map of a randomly generated fractal mountain range, contours traced from the summits down, then flooded and redrawn |
 | `weather`         | **default.** shows the current weather at `-location` (or `TERMSAVER_LOCATION`): sunny (or a moon in its current phase after sunset), cloudy, rain, snow, thunderstorm, windy. falls back to `random` if no location is set |
 | `random`          | randomly selects one of the available modes                                                                                  | 
 
@@ -31,6 +32,7 @@ press `space` to cycle to the next mode; any other key exits.
 ./termsaver -mode snowflakes    # Falling snow that accumulates and clears periodically
 ./termsaver -mode waterripple   # Water drop rippling outwards from the center
 ./termsaver -mode lightning     # Storm clouds, rain and lightning
+./termsaver -mode mountains     # Fractal mountain ranges drawn as topographic maps
 ./termsaver -mode random        # Randomly selects one of the available modes
 
 # weather (the default mode) — uses Open-Meteo, no API key needed
