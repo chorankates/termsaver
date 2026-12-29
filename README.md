@@ -21,6 +21,19 @@ a terminal screensaver with multiple visualizations
 
 press `space` to cycle to the next mode; any other key exits.
 
+## screenshots
+
+| | |
+|---|---|
+| `matrix`<br>![matrix](screenshots/matrix.png) | `nyancat`<br>![nyancat](screenshots/nyancat.png) |
+| `snake`<br>![snake](screenshots/snake.png) | `missiledefender`<br>![missiledefender](screenshots/missiledefender.png) |
+| `spectrograph`<br>![spectrograph](screenshots/spectrograph.png) | `snowflakes`<br>![snowflakes](screenshots/snowflakes.png) |
+| `waterripple`<br>![waterripple](screenshots/waterripple.png) | `lightning`<br>![lightning](screenshots/lightning.png) |
+| `mountains`<br>![mountains](screenshots/mountains.png) | `life`<br>![life](screenshots/life.png) |
+| `weather`<br>![weather](screenshots/weather.png) | |
+
+regenerate with `make screenshots` (or `make screenshots MODE=life` for just one); needs `rsvg-convert` or `inkscape`. new modes are captured automatically, but need adding to the table above by hand.
+
 ## usage
 
 ```bash

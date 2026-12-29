@@ -76,69 +76,44 @@ func main() {
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 
 	// All available modes for cycling
-	allModes := []string{"matrix", "nyancat", "snake", "missiledefender", "spectrograph", "snowflakes", "waterripple", "lightning", "mountains", "life"}
-	// Weather needs a location, so only include it when one is configured
-	if weatherAvailable {
-		allModes = append(allModes, "weather")
-	}
+	modes := allModes(modeOptions{
+		interactive:      *interactive,
+		grayscale:        *grayscale,
+		windChangeTime:   *windChangeTime,
+		windStrength:     *windStrength,
+		snakeSize:        *snakeSize,
+		snakeScale:       *snakeScale,
+		weatherLocation:  weatherLocation,
+		weatherRefresh:   *weatherRefresh,
+		weatherCondition: *weatherCondition,
+		lifePattern:      *lifePatternName,
+		lifeInverted:     *lifeInverted,
+		lifeHighlight:    *lifeHighlight,
+	})
 
 	// Handle random mode selection
-	selectedMode := *mode
-	modeIndex := 0
-	if selectedMode == "random" {
+	modeIndex := -1
+	if *mode == "random" {
 		rand.Seed(time.Now().UnixNano())
-		modeIndex = rand.Intn(len(allModes))
-		selectedMode = allModes[modeIndex]
+		modeIndex = rand.Intn(len(modes))
 	} else {
 		// Find the index of the selected mode
-		for i, m := range allModes {
-			if m == selectedMode {
+		for i, m := range modes {
+			if m.name == *mode {
 				modeIndex = i
 				break
 			}
 		}
 	}
+	if modeIndex < 0 {
+		screen.Fini()
+		fmt.Fprintf(os.Stderr, "Unknown mode: %s. Use: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, mountains, life, weather, or random\n", *mode)
+		os.Exit(1)
+	}
 
-	// Start the selected visualization, cycling on space press
-	for {
-		var cycleToNext bool
-
-		switch selectedMode {
-		case "matrix":
-			cycleToNext = runMatrixRain(screen, sigChan, *interactive, *grayscale)
-		case "nyancat":
-			cycleToNext = runNyancat(screen, sigChan, *interactive, *grayscale)
-		case "snake":
-			cycleToNext = runSnake(screen, sigChan, *interactive, *grayscale, *snakeSize, *snakeScale)
-		case "missiledefender":
-			cycleToNext = runMissileDefender(screen, sigChan, *interactive, *grayscale)
-		case "spectrograph":
-			cycleToNext = runSpectrograph(screen, sigChan, *interactive, *grayscale)
-		case "snowflakes":
-			cycleToNext = runSnowflakes(screen, sigChan, *interactive, *grayscale, *windChangeTime, *windStrength)
-		case "waterripple":
-			cycleToNext = runWaterRipple(screen, sigChan, *interactive, *grayscale)
-		case "lightning":
-			cycleToNext = runLightning(screen, sigChan, *interactive, *grayscale)
-		case "mountains":
-			cycleToNext = runMountains(screen, sigChan, *interactive, *grayscale)
-		case "life":
-			cycleToNext = runLife(screen, sigChan, *interactive, *lifePatternName, *lifeInverted, *lifeHighlight)
-		case "weather":
-			cycleToNext = runWeather(screen, sigChan, *interactive, *grayscale, weatherLocation, *weatherRefresh, *weatherCondition)
-		default:
-			screen.Fini()
-			fmt.Fprintf(os.Stderr, "Unknown mode: %s. Use: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, mountains, life, weather, or random\n", *mode)
-			os.Exit(1)
-		}
-
-		if !cycleToNext {
-			break
-		}
-
-		// Cycle to next mode
-		modeIndex = (modeIndex + 1) % len(allModes)
-		selectedMode = allModes[modeIndex]
+	// Run the selected visualization, cycling on space press
+	for modes[modeIndex].run(screen, sigChan) {
+		modeIndex = (modeIndex + 1) % len(modes)
 		screen.Clear()
 	}
 }
