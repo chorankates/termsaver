@@ -29,12 +29,7 @@ func runWaterRipple(screen tcell.Screen, sigChan chan os.Signal, interactive boo
 	defer ticker.Stop()
 
 	// Event handling for resize and exit
-	eventChan := make(chan tcell.Event, 10)
-	go func() {
-		for {
-			eventChan <- screen.PollEvent()
-		}
-	}()
+	eventChan := screenEvents(screen)
 
 	rand.Seed(time.Now().UnixNano())
 

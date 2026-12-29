@@ -63,12 +63,7 @@ func runMissileDefender(screen tcell.Screen, sigChan chan os.Signal, interactive
 	defer ticker.Stop()
 
 	// Event handling for exit
-	eventChan := make(chan tcell.Event, 10)
-	go func() {
-		for {
-			eventChan <- screen.PollEvent()
-		}
-	}()
+	eventChan := screenEvents(screen)
 
 	frameCount := 0
 
