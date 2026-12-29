@@ -14,13 +14,11 @@ import (
 )
 
 func main() {
-	var mode = flag.String("mode", "weather", "Visualization mode: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, mountains, life, weather, or random (weather falls back to random when no location is set)")
-	var interactive = flag.Bool("interactive", false, "Enable interactive mode (for snake: use arrow keys to play)")
+	var mode = flag.String("mode", "weather", "Visualization mode: matrix, nyancat, snowflakes, waterripple, lightning, mountains, life, weather, or random (weather falls back to random when no location is set)")
+	var interactive = flag.Bool("interactive", false, "Only exit on Esc or Ctrl-C, instead of on any key")
 	var grayscale = flag.Bool("grayscale", false, "Use grayscale colors instead of colors")
 	var windChangeTime = flag.Float64("wind-change-time", 3.0, "Time in seconds between wind direction changes (snowflakes mode)")
 	var windStrength = flag.Float64("wind-strength", 0.8, "Baseline wind strength (-1.0 to 1.0, snowflakes mode)")
-	var snakeSize = flag.Int("snake-size", 0, "Snake game grid size (0 = auto based on terminal, max 50)")
-	var snakeScale = flag.Int("snake-scale", 2, "Snake cell scale factor (1-4, affects how large each cell appears)")
 	var location = flag.String("location", "", "City name or postal code for weather mode, e.g. \"Seattle, WA\" or 98101 (or set TERMSAVER_LOCATION)")
 	var weatherRefresh = flag.Duration("weather-refresh", 15*time.Minute, "How often weather mode re-checks conditions")
 	var weatherCondition = flag.String("weather-condition", "", "Force a weather condition instead of querying: sunny, clear-night, cloudy, rain, snow, thunderstorm, windy")
@@ -81,8 +79,6 @@ func main() {
 		grayscale:        *grayscale,
 		windChangeTime:   *windChangeTime,
 		windStrength:     *windStrength,
-		snakeSize:        *snakeSize,
-		snakeScale:       *snakeScale,
 		weatherLocation:  weatherLocation,
 		weatherRefresh:   *weatherRefresh,
 		weatherCondition: *weatherCondition,
@@ -107,7 +103,7 @@ func main() {
 	}
 	if modeIndex < 0 {
 		screen.Fini()
-		fmt.Fprintf(os.Stderr, "Unknown mode: %s. Use: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, mountains, life, weather, or random\n", *mode)
+		fmt.Fprintf(os.Stderr, "Unknown mode: %s. Use: matrix, nyancat, snowflakes, waterripple, lightning, mountains, life, weather, or random\n", *mode)
 		os.Exit(1)
 	}
 

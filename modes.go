@@ -13,8 +13,6 @@ type modeOptions struct {
 	grayscale        bool
 	windChangeTime   float64
 	windStrength     float64
-	snakeSize        int
-	snakeScale       int
 	weatherLocation  string
 	weatherRefresh   time.Duration
 	weatherCondition string
@@ -40,15 +38,6 @@ func allModes(o modeOptions) []mode {
 		}},
 		{"nyancat", func(s tcell.Screen, sig chan os.Signal) bool {
 			return runNyancat(s, sig, o.interactive, o.grayscale)
-		}},
-		{"snake", func(s tcell.Screen, sig chan os.Signal) bool {
-			return runSnake(s, sig, o.interactive, o.grayscale, o.snakeSize, o.snakeScale)
-		}},
-		{"missiledefender", func(s tcell.Screen, sig chan os.Signal) bool {
-			return runMissileDefender(s, sig, o.interactive, o.grayscale)
-		}},
-		{"spectrograph", func(s tcell.Screen, sig chan os.Signal) bool {
-			return runSpectrograph(s, sig, o.interactive, o.grayscale)
 		}},
 		{"snowflakes", func(s tcell.Screen, sig chan os.Signal) bool {
 			return runSnowflakes(s, sig, o.interactive, o.grayscale, o.windChangeTime, o.windStrength)

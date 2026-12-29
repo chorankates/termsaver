@@ -164,7 +164,6 @@ func TestScreenshots(t *testing.T) {
 	modes := allModes(modeOptions{
 		windChangeTime:   3.0,
 		windStrength:     0.8,
-		snakeScale:       2,
 		weatherRefresh:   15 * time.Minute,
 		weatherCondition: string(condSunny),
 		lifePattern:      lifeRandom,
