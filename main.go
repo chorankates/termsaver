@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 )
 
 func main() {
-	var mode = flag.String("mode", "weather", "Visualization mode: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, mountains, weather, or random (weather falls back to random when no location is set)")
+	var mode = flag.String("mode", "weather", "Visualization mode: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, mountains, life, weather, or random (weather falls back to random when no location is set)")
 	var interactive = flag.Bool("interactive", false, "Enable interactive mode (for snake: use arrow keys to play)")
 	var grayscale = flag.Bool("grayscale", false, "Use grayscale colors instead of colors")
 	var windChangeTime = flag.Float64("wind-change-time", 3.0, "Time in seconds between wind direction changes (snowflakes mode)")
@@ -23,7 +24,15 @@ func main() {
 	var location = flag.String("location", "", "City name or postal code for weather mode, e.g. \"Seattle, WA\" or 98101 (or set TERMSAVER_LOCATION)")
 	var weatherRefresh = flag.Duration("weather-refresh", 15*time.Minute, "How often weather mode re-checks conditions")
 	var weatherCondition = flag.String("weather-condition", "", "Force a weather condition instead of querying: sunny, clear-night, cloudy, rain, snow, thunderstorm, windy")
+	var lifePatternName = flag.String("life-pattern", lifeRandom, "Starting position for life mode: "+strings.Join(lifePatternNames(), ", "))
+	var lifeInverted = flag.Bool("life-inverted", false, "Black cells on a white background instead of white on black (life mode)")
+	var lifeHighlight = flag.Bool("life-highlight", true, "Color cells that were born or died this generation light gray (life mode, disable with -life-highlight=false)")
 	flag.Parse()
+
+	if !validLifePattern(*lifePatternName) {
+		fmt.Fprintf(os.Stderr, "Unknown life pattern: %s. Use one of: %s\n", *lifePatternName, strings.Join(lifePatternNames(), ", "))
+		os.Exit(1)
+	}
 
 	weatherLocation := resolveWeatherLocation(*location)
 	if *weatherCondition != "" && !validWeatherCondition(*weatherCondition) {
@@ -67,7 +76,7 @@ func main() {
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 
 	// All available modes for cycling
-	allModes := []string{"matrix", "nyancat", "snake", "missiledefender", "spectrograph", "snowflakes", "waterripple", "lightning", "mountains"}
+	allModes := []string{"matrix", "nyancat", "snake", "missiledefender", "spectrograph", "snowflakes", "waterripple", "lightning", "mountains", "life"}
 	// Weather needs a location, so only include it when one is configured
 	if weatherAvailable {
 		allModes = append(allModes, "weather")
@@ -113,11 +122,13 @@ func main() {
 			cycleToNext = runLightning(screen, sigChan, *interactive, *grayscale)
 		case "mountains":
 			cycleToNext = runMountains(screen, sigChan, *interactive, *grayscale)
+		case "life":
+			cycleToNext = runLife(screen, sigChan, *interactive, *lifePatternName, *lifeInverted, *lifeHighlight)
 		case "weather":
 			cycleToNext = runWeather(screen, sigChan, *interactive, *grayscale, weatherLocation, *weatherRefresh, *weatherCondition)
 		default:
 			screen.Fini()
-			fmt.Fprintf(os.Stderr, "Unknown mode: %s. Use: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, mountains, weather, or random\n", *mode)
+			fmt.Fprintf(os.Stderr, "Unknown mode: %s. Use: matrix, nyancat, snake, missiledefender, spectrograph, snowflakes, waterripple, lightning, mountains, life, weather, or random\n", *mode)
 			os.Exit(1)
 		}
 
